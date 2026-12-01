@@ -1,0 +1,57 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>수식 하이로우</title><link rel="stylesheet" href="common.css">
+<style>.eq{font-size:30px;font-weight:800;text-align:center;min-height:46px;letter-spacing:2px}.hl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.hl button{background:#2a231f}.hl button.sel{background:var(--acc)}</style></head><body><main id="app"></main>
+<script>
+/* 수식 하이로우: 받은 숫자 카드 4장과 기호 카드 3장을 모두 써서 식을 만들고, 20(하이) 또는 1(로우)에 가까운 쪽으로 판을 가져간다 */
+const OPS=['+','−','×','÷'];
+function calc(t){ // t: [n,op,n,op,n,op,n] — ×÷ 먼저
+  const a=[t[0]],o=[];for(let i=1;i<t.length;i+=2){const op=t[i],n=t[i+1];if(op==='×')a[a.length-1]*=n;else if(op==='÷')a[a.length-1]/=n;else{o.push(op);a.push(n)}}
+  let r=a[0];o.forEach((op,i)=>r=op==='+'?r+a[i+1]:r-a[i+1]);return r}
+const f2=v=>Number.isFinite(v)?Math.round(v*100)/100:'∞';
+const GAME={key:'dp-eq-highlow',title:'수식 <b>하이로우</b>',sub:'데블스 플랜 시즌 1 메인 매치 팬메이드 · 2~8명',
+  defaults:{rounds:6,chips:20},setup:[['rounds','라운드',1,20],['chips','시작 칩',5,100]],
+  rules:['매 라운드 각자 숫자 카드 4장(0~10)과 기호 카드 3장(+ − × ÷ 중)을 몰래 받고, 판돈으로 칩 2개를 냅니다.',
+    '받은 카드를 <b>모두</b> 써서 숫자-기호-숫자-기호-숫자-기호-숫자 순서로 식을 만들고 <b>하이(20)</b> 또는 <b>로우(1)</b>를 선언합니다. ×·÷를 먼저 계산해요.',
+    '원하면 칩을 0~5개 더 걸 수 있어요(몰래). 건 칩은 판에 들어갑니다.','공개 후 하이 선언자 중 20에 가장 가까운 사람이 판의 절반, 로우 선언자 중 1에 가장 가까운 사람이 나머지 절반을 가져갑니다. 한쪽 선언자가 없으면 다른 쪽이 전부. 동점이면 나눠 가져요.',
+    '칩이 없으면 그 판은 쉽니다. 마지막 라운드 뒤 칩이 가장 많은 사람이 우승.'],
+  start(){S.players.forEach(p=>p.chips=S.cfg.chips);S.round=1;this.newRound()},
+  newRound(){S.players.forEach(p=>{p.inn=p.chips>=2;if(p.inn)p.chips-=2;p.nums=Array.from({length:4},()=>Math.random()*11|0);p.ops=Array.from({length:3},()=>OPS[Math.random()*4|0]);p.eq=null;p.side=null;p.bet=0});
+    S.pot=S.players.filter(p=>p.inn).length*2;S.turn=-1;S.build=[];S.side=null;S.bet=0;this.nextTurn()},
+  nextTurn(){do S.turn++;while(S.turn<S.players.length&&!S.players[S.turn].inn);S.build=[];S.side=null;S.bet=0;go(S.turn<S.players.length?'pass':'wait')},
+  view(){const c=S.cfg,L=`${S.round} / ${c.rounds} 라운드 · 판돈 ${S.pot}`,p=S.players[S.turn];
+    if(S.screen==='pass')return passView(S.turn,L,'식 만들기','pick')+this.board();
+    if(S.screen==='pick'){const b=S.build,needNum=b.length%2===0,usedN=b.filter((x,i)=>i%2===0),usedO=b.filter((x,i)=>i%2);
+      const cnt=(arr,v)=>arr.filter(x=>x===v).length,full=b.length===7;
+      const nb=p.nums.map((v,i)=>({v,i})),ob=p.ops.map((v,i)=>({v,i}));
+      const usedIdx=S.bi||[];
+      return `<div class="card"><p class="mute">${L} · 내 칩 ${p.chips}</p><h2>${nm(S.turn)} — 식 만들기</h2>
+      <div class="eq">${b.length?b.join(' '):'…'}</div><p class="c mute">${full?'= '+f2(calc(b)):''}</p>
+      <p class="mute">숫자</p><div class="grid">${nb.map(x=>`<button data-act="n" data-i="${x.i}" ${!needNum||usedIdx.includes('n'+x.i)?'disabled':''}>${x.v}</button>`).join('')}</div>
+      <p class="mute">기호</p><div class="grid">${ob.map(x=>`<button data-act="o" data-i="${x.i}" ${needNum||full||usedIdx.includes('o'+x.i)?'disabled':''}>${x.v}</button>`).join('')}<button class="ghost" data-act="undo" ${b.length?'':'disabled'}>지우기</button></div>
+      <div class="hl"><button data-act="side" data-v="H" class="${S.side==='H'?'sel':''}">하이 (20)</button><button data-act="side" data-v="L" class="${S.side==='L'?'sel':''}">로우 (1)</button></div>
+      <div class="row" style="margin-top:10px"><span>추가 베팅</span><input id="bet" type="number" min="0" max="${Math.min(5,p.chips)}" value="${S.bet}"></div>
+      <button class="wide" data-act="ok" ${full&&S.side?'':'disabled'}>${full&&S.side?'확정하고 화면 가리기':'카드 7장을 다 쓰고 하이/로우를 고르세요'}</button></div>`}
+    if(S.screen==='wait')return `<div class="card c"><p class="mute">${L}</p><h2>모두 준비됐어요</h2><button class="wide" data-act="show">동시 공개</button></div>`;
+    if(S.screen==='res'){const r=this.result();return `<div class="card"><p class="mute">${S.round} 라운드 결과 · 판돈 ${S.pot}</p>
+      <ul class="res">${S.players.map((q,i)=>q.inn?`<li class="${r.gain[i]?'win':''}"><span>${nm(i)} <span class="mute">${q.side==='H'?'하이':'로우'} · ${q.eq.join(' ')} = ${f2(calc(q.eq))}</span></span><b>${r.gain[i]?'+'+r.gain[i]:''}</b></li>`:`<li class="dup"><span>${nm(i)}</span><b>쉼</b></li>`).join('')}</ul>
+      <button class="wide" data-act="next">${S.round>=c.rounds?'최종 결과':'다음 라운드'}</button></div>`+this.board()}
+    if(S.screen==='end'){const hi=Math.max(...S.players.map(p=>p.chips));return `<div class="card c"><p class="mute">최종 결과</p><div class="big">🏆 ${S.players.map((p,i)=>i).filter(i=>S.players[i].chips===hi).map(nm).join(', ')}</div><button class="wide" data-act="again">같은 멤버로 다시</button></div>`+this.board()}
+  },
+  result(){const gain=S.players.map(()=>0),side=s=>S.players.map((p,i)=>i).filter(i=>S.players[i].inn&&S.players[i].side===s);
+    const best=(ids,t)=>{if(!ids.length)return[];const d=i=>{const v=calc(S.players[i].eq);return Number.isFinite(v)?Math.abs(v-t):1e9};const m=Math.min(...ids.map(d));return ids.filter(i=>d(i)===m)};
+    const H=best(side('H'),20),Lw=best(side('L'),1),split=(ids,amt)=>{if(!ids.length)return amt;const e=Math.floor(amt/ids.length);ids.forEach(i=>gain[i]+=e);gain[ids[0]]+=amt-e*ids.length;return 0};
+    let hp=Math.ceil(S.pot/2),lp=S.pot-hp;if(!H.length){lp=S.pot;hp=0}if(!Lw.length){hp=S.pot;lp=0}
+    split(H,hp);split(Lw,lp);return{gain}},
+  board(){return scoreboard('칩',p=>p.chips,p=>`${p.chips}개`)},
+  act(a,d){const p=S.players[S.turn];
+    if(a==='pick'){S.bi=[];return go('pick')}
+    if(a==='n'){S.build.push(p.nums[+d.i]);S.bi.push('n'+d.i);return render()}
+    if(a==='o'){S.build.push(p.ops[+d.i]);S.bi.push('o'+d.i);return render()}
+    if(a==='undo'){S.build.pop();S.bi.pop();return render()}
+    if(a==='side'){S.bet=+($('#bet')||{}).value||0;S.side=d.v;return render()}
+    if(a==='ok'){const bet=Math.max(0,Math.min(5,p.chips,Math.floor(+$('#bet').value||0)));p.chips-=bet;p.bet=bet;S.pot+=bet;p.eq=S.build.slice();p.side=S.side;return this.nextTurn()}
+    if(a==='show')return go('res');
+    if(a==='next'){const r=this.result();S.players.forEach((q,i)=>q.chips+=r.gain[i]);if(S.round>=S.cfg.rounds)return go('end');S.round++;return this.newRound()}
+    if(a==='again')return this.start();
+  }};
+</script><script src="base.js"></script></body></html>
